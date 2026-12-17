@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';">
+<title>助记词加密工具（离线）</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #1f2420; --muted: #6b6f68;
+    --line: #ddd7ca; --accent: #2f5d50; --accent-ink: #fff; --warn: #a2482b; --ok: #2f6b3a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .5px; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: 13.5px; }
+  .notice {
+    border-left: 3px solid var(--warn); background: #fbefe9; padding: 10px 14px;
+    font-size: 13px; margin-bottom: 22px; border-radius: 0 6px 6px 0;
+  }
+  .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); margin-bottom: 0; }
+  .tab {
+    border: 1px solid transparent; border-bottom: none; background: none; padding: 10px 20px;
+    font: inherit; cursor: pointer; color: var(--muted); border-radius: 8px 8px 0 0; margin-bottom: -1px;
+  }
+  .tab.active { background: var(--card); border-color: var(--line); color: var(--ink); font-weight: 600; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-top: none;
+    border-radius: 0 0 10px 10px; padding: 22px; display: none;
+  }
+  .panel.active { display: block; }
+  label { display: block; font-weight: 600; font-size: 13.5px; margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+  textarea, input[type=password], input[type=text] {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
+    font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: #fff; color: var(--ink);
+  }
+  textarea { resize: vertical; min-height: 84px; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row input { flex: 1; }
+  .eye { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 9px 12px; cursor: pointer; font: inherit; font-size: 13px; white-space: nowrap; }
+  .btn {
+    margin-top: 18px; background: var(--accent); color: var(--accent-ink); border: none;
+    padding: 11px 22px; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  .btn.ghost { background: none; color: var(--accent); border: 1px solid var(--accent); padding: 7px 14px; margin-top: 10px; font-weight: 500; font-size: 13px; }
+  .msg { margin-top: 12px; font-size: 13.5px; min-height: 1em; }
+  .msg.err { color: var(--warn); }
+  .msg.ok { color: var(--ok); }
+  .out { margin-top: 18px; display: none; }
+  .out.show { display: block; }
+  .cipher {
+    word-break: break-all; background: #f7f5ef; border: 1px dashed var(--line); border-radius: 6px;
+    padding: 12px; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; user-select: all;
+  }
+  .words { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .word { background: #f7f5ef; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font-family: ui-monospace, Menlo, monospace; }
+  .word span { color: var(--muted); display: inline-block; width: 26px; font-size: 12px; }
+  .strength { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .strength i { display: block; height: 100%; width: 0; transition: width .2s, background .2s; }
+  .foot { color: var(--muted); font-size: 12.5px; margin-top: 26px; line-height: 1.7; }
+  .foot b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>助记词加密工具</h1>
+  <p class="sub">AES-256-GCM 加密 · PBKDF2-SHA256 60 万次迭代 · 完全离线，不联网、不保存任何数据</p>
+
+  <div class="notice">
+    建议先<b>断开网络</b>再使用。加密结果必须配合<b>你设置的密码</b>才能解密，密码一旦遗忘，助记词将<b>无法恢复</b>。
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="enc">加密</button>
+    <button class="tab" data-tab="dec">解密</button>
+  </div>
+
+  <!-- 加密 -->
+  <div class="panel active" id="enc">
+    <label>助记词<span class="hint">12 / 15 / 18 / 21 / 24 个单词，空格分隔</span></label>
+    <textarea id="encWords" placeholder="abandon ability able about above absent ..." autocomplete="off" spellcheck="false"></textarea>
+    <div class="msg" id="wordCount"></div>
+
+    <label>设置密码<span class="hint">建议 12 位以上，混合字母、数字、符号</span></label>
+    <div class="row">
+      <input type="password" id="encPwd" autocomplete="new-password">
+      <button class="eye" data-for="encPwd">显示</button>
+    </div>
+    <div class="strength"><i id="strengthBar"></i></div>
+
+    <label>再次输入密码</label>
+    <div class="row">
+      <input type="password" id="encPwd2" autocomplete="new-password">
+      <button class="eye" data-for="encPwd2">显示</button>
+    </div>
+
+    <button class="btn" id="encBtn">加密</button>
+    <div class="msg" id="encMsg"></div>
+
+    <div class="out" id="encOut">
+      <label>加密结果<span class="hint">把这段文字抄下来或保存好</span></label>
+      <div class="cipher" id="cipherText"></div>
+      <button class="btn ghost" id="copyBtn">复制</button>
+      <button class="btn ghost" id="clearEnc">清空所有内容</button>
+    </div>
+  </div>
+
+  <!-- 解密 -->
+  <div class="panel" id="dec">
+    <label>加密结果<span class="hint">以 MNE1: 开头的那段文字</span></label>
+    <textarea id="decCipher" placeholder="MNE1:..." autocomplete="off" spellcheck="false"></textarea>
+
+    <label>密码</label>
+    <div class="row">
+      <input type="password" id="decPwd" autocomplete="off">
+      <button class="eye" data-for="decPwd">显示</button>
+    </div>
+
+    <button class="btn" id="decBtn">解密</button>
+    <div class="msg" id="decMsg"></div>
+
+    <div class="out" id="decOut">
+      <label>你的助记词</label>
+      <div class="words" id="wordsGrid"></div>
+      <button class="btn ghost" id="hideDec">隐藏并清空</button>
+    </div>
+  </div>
+
+  <div class="foot">
+    <b>原理：</b>用你的密码经 PBKDF2（60 万次迭代 + 随机盐）派生出 256 位密钥，再用 AES-GCM 加密助记词。
+    每次加密都会生成新的随机盐和 IV，所以同样的助记词加密两次结果也不同，这是正常的。AES-GCM 自带完整性校验，密码错误或密文被改动都会解密失败，不会给出错误的助记词。<br>
+    <b>备份建议：</b>加密结果和密码分开存放；同时保留一份本 HTML 文件，以后在任何电脑的浏览器里断网打开即可解密。
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const PREFIX = 'MNE1:';
+  const ITER = 600000;
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const $ = id => document.getElementById(id);
+
+  // ---------- 工具函数 ----------
+  const b64urlEncode = bytes => {
+    let s = '';
+    bytes.forEach(b => s += String.fromCharCode(b));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const b64urlDecode = str => {
+    str = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (str.length % 4) str += '=';
+    const bin = atob(str);
+    return Uint8Array.from(bin, c => c.charCodeAt(0));
+  };
+  const normalize = s => s.normalize('NFKD').trim().toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+
+  async function deriveKey(password, salt) {
+    const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+    );
+  }
+
+  async function encryptText(plain, password) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(password, salt);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plain)));
+    const all = new Uint8Array(salt.length + iv.length + ct.length);
+    all.set(salt, 0); all.set(iv, 16); all.set(ct, 28);
+    return PREFIX + b64urlEncode(all);
+  }
+
+  async function decryptText(cipher, password) {
+    cipher = cipher.replace(/\s+/g, '');
+    if (!cipher.startsWith(PREFIX)) throw new Error('格式不对：加密结果应以 MNE1: 开头');
+    let all;
+    try { all = b64urlDecode(cipher.slice(PREFIX.length)); } catch { throw new Error('加密结果有误，可能抄错了字符'); }
+    if (all.length < 16 + 12 + 17) throw new Error('加密结果太短，可能不完整');
+    const salt = all.slice(0, 16), iv = all.slice(16, 28), ct = all.slice(28);
+    const key = await deriveKey(password, salt);
+    try {
+      return dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct));
+    } catch {
+      throw new Error('解密失败：密码错误，或加密结果有字符抄错');
+    }
+  }
+
+  function setMsg(el, text, type) { el.textContent = text; el.className = 'msg' + (type ? ' ' + type : ''); }
+
+  // ---------- 环境检查 ----------
+  if (!window.crypto || !crypto.subtle) {
+    document.querySelectorAll('.btn').forEach(b => b.disabled = true);
+    setMsg($('encMsg'), '当前浏览器环境不支持 Web Crypto，请用新版 Chrome / Edge / Firefox / Safari 直接打开本文件。', 'err');
+  }
+
+  // ---------- 标签页 ----------
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === t.dataset.tab));
+  }));
+
+  // ---------- 显示/隐藏密码 ----------
+  document.querySelectorAll('.eye').forEach(b => b.addEventListener('click', () => {
+    const inp = $(b.dataset.for);
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.textContent = show ? '隐藏' : '显示';
+  }));
+
+  // ---------- 单词计数 ----------
+  $('encWords').addEventListener('input', () => {
+    const n = normalize($('encWords').value).split(' ').filter(Boolean).length;
+    if (!n) return setMsg($('wordCount'), '');
+    const valid = [12, 15, 18, 21, 24].includes(n);
+    setMsg($('wordCount'), `已输入 ${n} 个单词` + (valid ? '' : '（标准助记词为 12/15/18/21/24 个）'), valid ? 'ok' : 'err');
+  });
+
+  // ---------- 密码强度 ----------
+  $('encPwd').addEventListener('input', () => {
+    const p = $('encPwd').value;
+    let pool = 0;
+    if (/[a-z]/.test(p)) pool += 26;
+    if (/[A-Z]/.test(p)) pool += 26;
+    if (/[0-9]/.test(p)) pool += 10;
+    if (/[^a-zA-Z0-9]/.test(p)) pool += 33;
+    const bits = p.length * Math.log2(pool || 1);
+    const pct = Math.min(100, bits / 80 * 100);
+    const bar = $('strengthBar');
+    bar.style.width = pct + '%';
+    bar.style.background = bits < 40 ? '#a2482b' : bits < 60 ? '#c28a2c' : '#2f6b3a';
+  });
+
+  // ---------- 加密 ----------
+  $('encBtn').addEventListener('click', async () => {
+    const msg = $('encMsg');
+    const words = normalize($('encWords').value);
+    const p1 = $('encPwd').value, p2 = $('encPwd2').value;
+    if (!words) return setMsg(msg, '请先输入助记词', 'err');
+    if (!p1) return setMsg(msg, '请设置密码', 'err');
+    if (p1 !== p2) return setMsg(msg, '两次输入的密码不一致', 'err');
+    if (p1.length < 8) return setMsg(msg, '密码太短，至少 8 位（建议 12 位以上）', 'err');
+
+    const btn = $('encBtn');
+    btn.disabled = true;
+    setMsg(msg, '正在加密（密钥派生需要几秒钟）…');
+    try {
+      const c = await encryptText(words, p1);
+      // 立即用同一密码解密一次做自检，确保结果可还原
+      const check = await decryptText(c, p1);
+      if (check !== words) throw new Error('自检失败');
+      $('cipherText').textContent = c;
+      $('encOut').classList.add('show');
+      setMsg(msg, '加密成功，并已自动验证可以正确解密。', 'ok');
+    } catch (e) {
+      setMsg(msg, '加密出错：' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('copyBtn').addEventListener('click', async () => {
+    const text = $('cipherText').textContent;
+    try { await navigator.clipboard.writeText(text); setMsg($('encMsg'), '已复制到剪贴板', 'ok'); }
+    catch { setMsg($('encMsg'), '无法自动复制，请手动选中文字复制', 'err'); }
+  });
+
+  $('clearEnc').addEventListener('click', () => {
+    ['encWords', 'encPwd', 'encPwd2'].forEach(id => $(id).value = '');
+    $('cipherText').textContent = '';
+    $('encOut').classList.remove('show');
+    $('strengthBar').style.width = 0;
+    setMsg($('encMsg'), ''); setMsg($('wordCount'), '');
+  });
+
+  // ---------- 解密 ----------
+  $('decBtn').addEventListener('click', async () => {
+    const msg = $('decMsg');
+    const c = $('decCipher').value.trim(), p = $('decPwd').value;
+    if (!c) return setMsg(msg, '请粘贴加密结果', 'err');
+    if (!p) return setMsg(msg, '请输入密码', 'err');
+    const btn = $('decBtn');
+    btn.disabled = true;
+    $('decOut').classList.remove('show');
+    setMsg(msg, '正在解密…');
+    try {
+      const words = (await decryptText(c, p)).split(' ');
+      const grid = $('wordsGrid');
+      grid.innerHTML = '';
+      words.forEach((w, i) => {
+        const d = document.createElement('div');
+        d.className = 'word';
+        const n = document.createElement('span');
+        n.textContent = (i + 1) + '.';
+        d.appendChild(n);
+        d.appendChild(document.createTextNode(w));
+        grid.appendChild(d);
+      });
+      $('decOut').classList.add('show');
+      setMsg(msg, `解密成功，共 ${words.length} 个单词。查看完请点击“隐藏并清空”。`, 'ok');
+    } catch (e) {
+      setMsg(msg, e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('hideDec').addEventListener('click', () => {
+    $('wordsGrid').innerHTML = '';
+    $('decOut').classList.remove('show');
+    $('decPwd').value = '';
+    setMsg($('decMsg'), '已清空', 'ok');
+  });
+})();
+</script>
+</body>
+</html>
